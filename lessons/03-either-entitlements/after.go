@@ -25,17 +25,27 @@ func Check(t Tenant, f Feature) mo.Either[Paywall, Grant] {
 	if t.TrialFeatures[f] {
 		return mo.Right[Paywall](Grant{Feature: f, Reason: "trial"})
 	}
-	need, known := minPlan[f]
+	need, known := minPlan()[f]
 	if !known {
 		need = PlanEnterprise
 	}
-	if planRank[t.Plan] >= planRank[need] {
+	if planRank()[t.Plan] >= planRank()[need] {
 		return mo.Right[Paywall](Grant{Feature: f, Reason: "plan " + t.Plan})
 	}
 	return mo.Left[Paywall, Grant](Paywall{
 		Feature: f, CurrentPlan: t.Plan, UpgradeTo: need, UpgradeURL: upgradeURL(t.ID, need),
 	})
 }
+
+// SSOPolicy says whether an invite must also pass the SSO entitlement.
+type SSOPolicy int
+
+const (
+	// SSOOptional invites with the seat check only.
+	SSOOptional SSOPolicy = iota
+	// SSORequired also needs the SSO entitlement.
+	SSORequired
+)
 
 // InviteMember chains two checks. Inviting a member needs the seat check,
 // and inviting with SSO enforcement also needs the SSO entitlement.
@@ -44,9 +54,9 @@ func Check(t Tenant, f Feature) mo.Either[Paywall, Grant] {
 // so the code first converts both to one Left type, Upsell, with
 // either.MapLeft. Then either.FlatMapRight chains them: the second check
 // runs only if the first check returned Right.
-func InviteMember(t Tenant, email string, enforceSSO bool) mo.Either[Upsell, Invite] {
+func InviteMember(t Tenant, email string, sso SSOPolicy) mo.Either[Upsell, Invite] {
 	seat := either.MapLeft[SeatLimitReached, Invite](seatUpsell)(checkSeat(t, email))
-	if !enforceSSO {
+	if sso != SSORequired {
 		return seat
 	}
 	return either.FlatMapRight(func(inv Invite) mo.Either[Upsell, Invite] {
@@ -70,7 +80,7 @@ func paywallUpsell(p Paywall) Upsell {
 }
 
 func checkSeat(t Tenant, email string) mo.Either[SeatLimitReached, Invite] {
-	limit := seatLimit[t.Plan]
+	limit := seatLimit()[t.Plan]
 	if t.SeatsUsed < limit {
 		return mo.Right[SeatLimitReached](Invite{TenantID: t.ID, Email: email})
 	}

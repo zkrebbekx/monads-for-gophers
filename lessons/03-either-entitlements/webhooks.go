@@ -9,14 +9,17 @@ import (
 
 // The three billing events that the platform handles.
 type (
+	// InvoicePaid is a paid invoice.
 	InvoicePaid struct {
 		TenantID    string `json:"tenant_id"`
 		AmountCents int64  `json:"amount_cents"`
 	}
+	// PaymentFailed is a failed charge attempt.
 	PaymentFailed struct {
 		TenantID string `json:"tenant_id"`
 		Attempt  int    `json:"attempt"`
 	}
+	// SubscriptionCanceled is a canceled subscription.
 	SubscriptionCanceled struct {
 		TenantID string `json:"tenant_id"`
 	}

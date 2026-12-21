@@ -8,9 +8,12 @@ import (
 	"github.com/samber/mo"
 )
 
-var disposableDomains = map[string]bool{
-	"mailinator.com":   true,
-	"10minutemail.com": true,
+// disposableDomains returns the email domains that signup refuses.
+func disposableDomains() map[string]bool {
+	return map[string]bool{
+		"mailinator.com":   true,
+		"10minutemail.com": true,
+	}
 }
 
 // validate checks every field and reports ALL problems at once.
@@ -28,7 +31,7 @@ func validate(req Request) mo.Result[validSignup] {
 	switch {
 	case err != nil || addr.Address != email:
 		problems = append(problems, ErrInvalidEmail)
-	case disposableDomains[email[strings.LastIndex(email, "@")+1:]]:
+	case disposableDomains()[email[strings.LastIndex(email, "@")+1:]]:
 		problems = append(problems, ErrDisposable)
 	}
 

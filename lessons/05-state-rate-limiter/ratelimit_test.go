@@ -7,9 +7,9 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-var t0 = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+func t0() time.Time { return time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC) }
 
-func at(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+func at(ms int) time.Time { return t0().Add(time.Duration(ms) * time.Millisecond) }
 
 func allowed(ds []Decision) []bool {
 	out := make([]bool, len(ds))
@@ -22,7 +22,7 @@ func allowed(ds []Decision) []bool {
 func TestReplay(t *testing.T) {
 	Convey("Given the free-plan policy: burst 3, refill 1 token per second", t, func() {
 		p := Policy{Capacity: 3, RefillPerSec: 1}
-		full := Bucket{Tokens: 3, Last: t0}
+		full := Bucket{Tokens: 3, Last: t0()}
 
 		Convey("When a client sends 5 requests in the same millisecond", func() {
 			reqs := []Request{{at(0), 1}, {at(0), 1}, {at(0), 1}, {at(0), 1}, {at(0), 1}}
@@ -31,10 +31,10 @@ func TestReplay(t *testing.T) {
 			Convey("Then the first 3 pass and the last 2 get HTTP 429", func() {
 				So(allowed(got), ShouldResemble, []bool{true, true, true, false, false})
 			})
-			Convey("And the 429 says to retry after 1 second", func() {
+			Convey("Then the 429 says to retry after 1 second", func() {
 				So(got[3].RetryAfter, ShouldEqual, time.Second)
 			})
-			Convey("And the end state is an empty bucket", func() {
+			Convey("Then the end state is an empty bucket", func() {
 				So(end.Tokens, ShouldEqual, 0)
 			})
 		})
@@ -78,8 +78,8 @@ func TestReplay(t *testing.T) {
 		step := p.Allow(Request{At: at(0), Cost: 4})
 
 		Convey("When it runs against two different start states", func() {
-			d1, _ := step.Run(Bucket{Tokens: 10, Last: t0})
-			d2, _ := step.Run(Bucket{Tokens: 2, Last: t0})
+			d1, _ := step.Run(Bucket{Tokens: 10, Last: t0()})
+			d2, _ := step.Run(Bucket{Tokens: 2, Last: t0()})
 
 			Convey("Then the same description gives different answers, and nothing is shared", func() {
 				So(d1.Allowed, ShouldBeTrue)

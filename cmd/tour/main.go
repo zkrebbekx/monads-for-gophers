@@ -20,25 +20,46 @@ import (
 	webhooks "github.com/zkrebbekx/monads-for-gophers/lessons/06-go127-fluent"
 )
 
+// The tenants of the tour.
+const (
+	tenantAcme    = "acme"
+	tenantInitech = "initech"
+)
+
+// errUnavailable is the billing provider's failure in the dashboard tour.
+var errUnavailable = errors.New("503")
+
 func section(title string) { fmt.Printf("\n== %s %s\n", title, strings.Repeat("=", 60-len(title))) }
 
 func main() {
 	ctx := context.Background()
+	tourOption()
+	tourResult(ctx)
+	tourEither()
+	tourTasks(ctx)
+	tourState()
+	tourWebhooks()
+}
 
+// tourOption resolves branding by custom domain.
+func tourOption() {
 	section("01 Option: white-label branding by custom domain")
 	dir := settings.Directory{
-		DomainToTenant: map[string]string{"app.acme.com": "acme", "old.initech.com": "initech"},
+		DomainToTenant: map[string]string{"app.acme.com": tenantAcme, "old.initech.com": tenantInitech},
 		Tenants: map[string]settings.Tenant{
-			"acme":    {ID: "acme", BrandColor: mo.Some("#ff0000")},
-			"initech": {ID: "initech", Suspended: true},
+			tenantAcme:    {ID: tenantAcme, BrandColor: mo.Some("#ff0000")},
+			tenantInitech: {ID: tenantInitech, Suspended: true},
 		},
 	}
 	for _, host := range []string{"APP.acme.com:443", "old.initech.com", "unknown.example"} {
 		fmt.Printf("%-18s -> %s\n", host, showOption(dir.BrandingForHost(host)))
 	}
+}
 
+// tourResult runs the signup pipeline.
+func tourResult(ctx context.Context) {
 	section("02 Result: signup pipeline")
-	svc := signup.Service{Accounts: newMemAccounts(), Hash: func(p string) (string, error) { return "hash", nil }, Now: time.Now}
+	svc := signup.Service{Accounts: newMemAccounts(), Hash: func(string) (string, error) { return "hash", nil }, Now: time.Now}
 	for _, req := range []signup.Request{
 		{Email: "ada@example.com", Password: "correct-horse-battery", Company: "Engines"},
 		{Email: "ada@example.com", Password: "correct-horse-battery", Company: "Engines"},
@@ -47,19 +68,25 @@ func main() {
 		r := signup.ToResponse(svc.Signup(ctx, req))
 		fmt.Printf("%-16q -> %d %s\n", req.Email, r.Status, strings.ReplaceAll(r.Body, "\n", "; "))
 	}
+}
 
+// tourEither answers a paywall instead of an error.
+func tourEither() {
 	section("03 Either: paywall instead of error")
 	for _, tn := range []entitlements.Tenant{
-		{ID: "acme", Plan: entitlements.PlanTeam, SeatsUsed: 4},
+		{ID: tenantAcme, Plan: entitlements.PlanTeam, SeatsUsed: 4},
 		{ID: "tiny", Plan: entitlements.PlanFree, SeatsUsed: 3},
 		{ID: "bigco", Plan: entitlements.PlanEnterprise},
 	} {
-		r := entitlements.InviteResponse(entitlements.InviteMember(tn, "new@x.com", true))
+		r := entitlements.InviteResponse(entitlements.InviteMember(tn, "new@x.com", entitlements.SSORequired))
 		fmt.Printf("%-6s (%s) -> %d %v\n", tn.ID, tn.Plan, r.Status, r.Body)
 	}
 	action := entitlements.HandleBillingWebhook([]byte(`{"type":"invoice.payment_failed","data":{"tenant_id":"acme","attempt":3}}`))
 	fmt.Printf("webhook payment_failed#3 -> %+v\n", action.MustGet())
+}
 
+// tourTasks fans out the dashboard and retries a payment.
+func tourTasks(ctx context.Context) {
 	section("04 Future + Task: dashboard fan-out and payment retry")
 	slow := func(d time.Duration) { time.Sleep(d) }
 	src := dashboard.Sources{
@@ -69,7 +96,7 @@ func main() {
 		},
 		Billing: func(context.Context, string) (dashboard.Billing, error) {
 			slow(80 * time.Millisecond)
-			return dashboard.Billing{}, errors.New("503")
+			return dashboard.Billing{}, errUnavailable
 		},
 		CachedBilling: func(string) (dashboard.Billing, error) { return dashboard.Billing{MRRCents: 39900}, nil },
 		Activity: func(context.Context, string) ([]string, error) {
@@ -78,21 +105,25 @@ func main() {
 		},
 	}
 	start := time.Now()
-	view := dashboard.Load(ctx, src, "acme")
+	view := dashboard.Load(ctx, src, tenantAcme)
 	v := view.MustGet()
 	fmt.Printf("3 calls x 80ms took %v -> usage=%+v billing=%+v\n", time.Since(start).Round(10*time.Millisecond), v.Usage, v.Billing)
 	fmt.Printf("activity widget -> %s\n", showOption(view.MustGet().Activity))
 
 	attempts := 0
 	api := func(context.Context, dashboard.ChargeRequest) (string, error) {
-		if attempts++; attempts < 3 {
+		attempts++
+		if attempts < 3 {
 			return "", fmt.Errorf("%w: HTTP 503", dashboard.ErrTransient)
 		}
 		return "ch_123", nil
 	}
 	policy := dashboard.RetryPolicy{Attempts: 5, Backoff: dashboard.ExponentialBackoff(10 * time.Millisecond), Sleep: dashboard.SleepCtx}
-	fmt.Printf("charge with retries -> %v after %d attempts\n", dashboard.Charge(ctx, api, "acme", 4900, "inv_42", policy).MustGet(), attempts)
+	fmt.Printf("charge with retries -> %v after %d attempts\n", dashboard.Charge(ctx, api, tenantAcme, 4900, "inv_42", policy).MustGet(), attempts)
+}
 
+// tourState replays traffic through a rate limiter.
+func tourState() {
 	section("05 State: replay traffic through a rate limiter")
 	t0 := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	var reqs []ratelimit.Request
@@ -108,7 +139,10 @@ func main() {
 		fmt.Printf("req %d @%4dms -> %d (retry after %v)\n", i+1, reqs[i].At.Sub(t0).Milliseconds(), status, d.RetryAfter)
 	}
 	fmt.Printf("end state: %.1f tokens\n", end.Tokens)
+}
 
+// tourWebhooks verifies a signed webhook.
+func tourWebhooks() {
 	section("06 Go 1.27 generic methods: verify a signed webhook")
 	secret, body := []byte("whsec_test"), []byte(`{"id":"evt_1","type":"invoice.paid"}`)
 	now := time.Now()
@@ -141,9 +175,9 @@ func showOption[T any](o mo.Option[T]) string {
 }
 
 func showResult[T any](r mo.Result[T]) string {
-	if v, err := r.Get(); err != nil {
+	v, err := r.Get()
+	if err != nil {
 		return fmt.Sprintf("Err(%v)", err)
-	} else {
-		return fmt.Sprintf("Ok(%+v)", v)
 	}
+	return fmt.Sprintf("Ok(%+v)", v)
 }
