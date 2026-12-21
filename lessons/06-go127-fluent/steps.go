@@ -49,8 +49,9 @@ func fresh(now time.Time) func(sigHeader) (sigHeader, error) {
 // Sign computes the v1 signature. The sender and the tests use it.
 func Sign(secret []byte, ts int64, body []byte) []byte {
 	mac := hmac.New(sha256.New, secret)
-	fmt.Fprintf(mac, "%d.", ts)
-	mac.Write(body)
+	// A hash.Hash's Write never returns an error.
+	_, _ = fmt.Fprintf(mac, "%d.", ts)
+	_, _ = mac.Write(body)
 	return mac.Sum(nil)
 }
 

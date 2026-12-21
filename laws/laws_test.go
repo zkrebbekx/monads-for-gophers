@@ -58,13 +58,14 @@ func TestResultLaws(t *testing.T) {
 //   planOf:  tenantID -> Option[plan]
 //   seatsOf: plan     -> Option[int]
 
-var (
-	plans = map[string]string{"acme": "enterprise", "globex": "legacy"}
-	seats = map[string]int{"enterprise": 1000}
-)
+// plans() maps a tenant to its plan.
+func plans() map[string]string { return map[string]string{"acme": "enterprise", "globex": "legacy"} }
 
-func planOf(id string) mo.Option[string] { v, ok := plans[id]; return mo.TupleToOption(v, ok) }
-func seatsOf(p string) mo.Option[int]    { v, ok := seats[p]; return mo.TupleToOption(v, ok) }
+// seats() maps a plan to its seat count.
+func seats() map[string]int { return map[string]int{"enterprise": 1000} }
+
+func planOf(id string) mo.Option[string] { v, ok := plans()[id]; return mo.TupleToOption(v, ok) }
+func seatsOf(p string) mo.Option[int]    { v, ok := seats()[p]; return mo.TupleToOption(v, ok) }
 
 func TestOptionLaws(t *testing.T) {
 	ids := []string{"acme", "globex", "nobody"}

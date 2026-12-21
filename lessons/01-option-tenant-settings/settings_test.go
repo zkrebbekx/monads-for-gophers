@@ -9,15 +9,13 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func ptr(i int) *int { return &i }
-
 func TestSessionTimeout(t *testing.T) {
 	Convey("Given a user, a tenant, and a plan", t, func() {
 		plan := Plan{Name: "pro", SessionTimeoutMin: mo.Some(120)}
 
 		Convey("When only the plan sets a timeout", func() {
 			got := SessionTimeout(User{}, Tenant{Plan: plan})
-			before := SessionTimeoutBefore(LegacyOverrides{PlanMin: ptr(120)})
+			before := SessionTimeoutBefore(LegacyOverrides{PlanMin: new(120)})
 
 			Convey("Then the plan value applies, and both versions agree", func() {
 				So(got, ShouldEqual, 120*time.Minute)
@@ -29,7 +27,7 @@ func TestSessionTimeout(t *testing.T) {
 			u := User{SessionTimeoutMin: mo.Some(0)}
 			tn := Tenant{SessionTimeoutMin: mo.Some(15), Plan: plan}
 			got := SessionTimeout(u, tn)
-			before := SessionTimeoutBefore(LegacyOverrides{UserMin: ptr(0), TenantMin: ptr(15), PlanMin: ptr(120)})
+			before := SessionTimeoutBefore(LegacyOverrides{UserMin: new(0), TenantMin: new(15), PlanMin: new(120)})
 
 			Convey("Then the chain skips it and the tenant value applies", func() {
 				So(got, ShouldEqual, 15*time.Minute)
@@ -83,7 +81,7 @@ func TestBrandingForHost(t *testing.T) {
 				Convey("Then the Option pipeline gives the expected branding", func() {
 					So(got, ShouldEqual, c.want)
 				})
-				Convey("And the 'before' version gives the same answer", func() {
+				Convey("Then the 'before' version gives the same answer", func() {
 					So(mo.TupleToOption(b, ok), ShouldEqual, got)
 				})
 			})

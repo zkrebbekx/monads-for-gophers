@@ -21,26 +21,32 @@ const (
 	PlanEnterprise = "enterprise"
 )
 
-var planRank = map[string]int{PlanFree: 0, PlanTeam: 1, PlanEnterprise: 2}
+// planRank orders the plans, cheapest first.
+func planRank() map[string]int { return map[string]int{PlanFree: 0, PlanTeam: 1, PlanEnterprise: 2} }
 
 // Feature is a capability that a plan can unlock.
 type Feature string
 
+// The features the plans unlock.
 const (
 	FeatureSSO       Feature = "sso"
 	FeatureAuditLog  Feature = "audit_log"
 	FeatureAPIAccess Feature = "api_access"
 )
 
-// minPlan is the cheapest plan that includes the feature.
-var minPlan = map[Feature]string{
-	FeatureSSO:       PlanEnterprise,
-	FeatureAuditLog:  PlanTeam,
-	FeatureAPIAccess: PlanTeam,
+// minPlan returns the cheapest plan that includes each feature.
+func minPlan() map[Feature]string {
+	return map[Feature]string{
+		FeatureSSO:       PlanEnterprise,
+		FeatureAuditLog:  PlanTeam,
+		FeatureAPIAccess: PlanTeam,
+	}
 }
 
-// seatLimit is the number of seats that each plan includes.
-var seatLimit = map[string]int{PlanFree: 3, PlanTeam: 25, PlanEnterprise: 1000}
+// seatLimit returns the number of seats that each plan includes.
+func seatLimit() map[string]int {
+	return map[string]int{PlanFree: 3, PlanTeam: 25, PlanEnterprise: 1000}
+}
 
 // Tenant is the subset of tenant data that entitlement checks need.
 type Tenant struct {

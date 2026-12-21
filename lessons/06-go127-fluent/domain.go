@@ -27,6 +27,7 @@ import (
 // Tolerance is the maximum age of a signed request.
 const Tolerance = 5 * time.Minute
 
+// The errors Verify returns.
 var (
 	ErrMalformedHeader = errors.New("malformed signature header")
 	ErrExpired         = errors.New("signature timestamp is too old")

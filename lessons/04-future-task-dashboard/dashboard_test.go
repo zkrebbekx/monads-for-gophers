@@ -13,43 +13,90 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
+// Errors that this file's tests inject.
+var (
+	errCacheMiss    = errors.New("cache miss")
+	errCardDeclined = errors.New("card_declined")
+)
+
 var errDown = errors.New("service down")
 
-// healthy returns sources where each call takes 50ms.
+// healthy returns sources whose calls answer at once.
 func healthy() Sources {
-	const lag = 50 * time.Millisecond
 	return Sources{
 		Usage: func(context.Context, string) (Usage, error) {
-			time.Sleep(lag)
 			return Usage{APICalls: 1200, SeatsInUse: 7}, nil
 		},
 		Billing: func(context.Context, string) (Billing, error) {
-			time.Sleep(lag)
 			return Billing{MRRCents: 49900}, nil
 		},
 		CachedBilling: func(string) (Billing, error) { return Billing{MRRCents: 39900}, nil },
 		Activity: func(context.Context, string) ([]string, error) {
-			time.Sleep(lag)
 			return []string{"ada invited bob"}, nil
 		},
 	}
 }
 
+// errNotConcurrent is the error of a call that waited for the others in
+// vain: the calls did not run at the same time.
+var errNotConcurrent = errors.New("the other calls never started")
+
+// meeting returns healthy sources whose three calls each wait until all
+// three have started. Run one at a time, the first call would wait forever,
+// so a guard fails it with errNotConcurrent after a second instead.
+func meeting() Sources {
+	var started atomic.Int32
+	all := make(chan struct{})
+	meet := func() error {
+		if started.Add(1) == 3 {
+			close(all)
+		}
+		select {
+		case <-all:
+			return nil
+		case <-time.After(time.Second):
+			return errNotConcurrent
+		}
+	}
+	src := healthy()
+	usage, billing, activity := src.Usage, src.Billing, src.Activity
+	src.Usage = func(ctx context.Context, id string) (Usage, error) {
+		err := meet()
+		if err != nil {
+			return Usage{}, err
+		}
+		return usage(ctx, id)
+	}
+	src.Billing = func(ctx context.Context, id string) (Billing, error) {
+		err := meet()
+		if err != nil {
+			return Billing{}, err
+		}
+		return billing(ctx, id)
+	}
+	src.Activity = func(ctx context.Context, id string) ([]string, error) {
+		err := meet()
+		if err != nil {
+			return nil, err
+		}
+		return activity(ctx, id)
+	}
+	return src
+}
+
 func TestLoad(t *testing.T) {
 	ctx := context.Background()
 
-	Convey("Given three healthy backends that each take 50ms", t, func() {
-		src := healthy()
+	Convey("Given three healthy backends whose calls each wait for the other two", t, func() {
+		src := meeting()
 
 		Convey("When the dashboard loads", func() {
-			start := time.Now()
 			view := Load(ctx, src, "acme")
-			elapsed := time.Since(start)
 
-			Convey("Then the calls run at the same time (total < 150ms)", func() {
-				So(elapsed, ShouldBeLessThan, 140*time.Millisecond)
+			Convey("Then the calls run at the same time (else each would wait in vain)", func() {
+				So(view.IsOk(), ShouldBeTrue)
 			})
-			Convey("And every widget has data", func() {
+			Convey("Then every widget has data", func() {
 				v := view.MustGet()
 				So(v.Usage.APICalls, ShouldEqual, 1200)
 				So(v.Billing, ShouldResemble, Billing{MRRCents: 49900})
@@ -69,14 +116,14 @@ func TestLoad(t *testing.T) {
 			Convey("Then Catch replaces the failure with the cached value, marked stale", func() {
 				So(v.Billing, ShouldResemble, Billing{MRRCents: 39900, Stale: true})
 			})
-			Convey("And the 'before' version agrees", func() {
+			Convey("Then the 'before' version agrees", func() {
 				So(err, ShouldBeNil)
 				So(before.Billing, ShouldResemble, v.Billing)
 			})
 		})
 
 		Convey("When the cache is also empty", func() {
-			src.CachedBilling = func(string) (Billing, error) { return Billing{}, errors.New("cache miss") }
+			src.CachedBilling = func(string) (Billing, error) { return Billing{}, errCacheMiss }
 			res := Load(ctx, src, "acme")
 
 			Convey("Then the dashboard is unavailable", func() {
@@ -157,10 +204,10 @@ func TestCharge(t *testing.T) {
 				So(res.MustGet(), ShouldEqual, "ch_1")
 				So(api.calls.Load(), ShouldEqual, 3)
 			})
-			Convey("And the backoff doubles between attempts", func() {
+			Convey("Then the backoff doubles between attempts", func() {
 				So(waits, ShouldResemble, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond})
 			})
-			Convey("And the customer is charged exactly once", func() {
+			Convey("Then the customer is charged exactly once", func() {
 				So(len(api.charges), ShouldEqual, 1)
 			})
 		})
@@ -179,7 +226,7 @@ func TestCharge(t *testing.T) {
 		calls := 0
 		api := func(context.Context, ChargeRequest) (string, error) {
 			calls++
-			return "", errors.New("card_declined")
+			return "", errCardDeclined
 		}
 
 		Convey("When the platform charges the tenant", func() {
@@ -211,7 +258,7 @@ func TestCharge(t *testing.T) {
 			Convey("Then nothing ran, because a Task is lazy", func() {
 				So(runs.Load(), ShouldEqual, 0)
 
-				Convey("And each run of the Task runs the work again", func() {
+				Convey("Then each run of the Task runs the work again", func() {
 					So(task.ToEither().MustRight(), ShouldEqual, 1)
 					So(task.ToEither().MustRight(), ShouldEqual, 2)
 				})

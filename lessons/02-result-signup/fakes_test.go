@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -40,6 +41,6 @@ func (f *fakeAccounts) Insert(_ context.Context, a Account) (Account, error) {
 	return a, nil
 }
 
-func fakeHash(p string) (string, error) { return "hashed:" + fmt.Sprint(len(p)), nil }
+func fakeHash(p string) (string, error) { return "hashed:" + strconv.Itoa(len(p)), nil }
 
-var fixedNow = func() time.Time { return time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC) }
+func fixedNow() time.Time { return time.Date(2026, 10, 4, 9, 0, 0, 0, time.UTC) }

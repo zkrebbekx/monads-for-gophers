@@ -16,28 +16,34 @@ type flow struct {
 	run  func(Service, Request) mo.Result[Account]
 }
 
-var flows = []flow{
-	{"before (if err != nil)", func(s Service, r Request) mo.Result[Account] {
-		return mo.TupleToResult(s.SignupBefore(context.Background(), r))
-	}},
-	{"after (result.Pipe)", func(s Service, r Request) mo.Result[Account] {
-		return s.Signup(context.Background(), r)
-	}},
-	{"after (mo.Do)", func(s Service, r Request) mo.Result[Account] {
-		return s.SignupDo(context.Background(), r)
-	}},
+// flows() returns the three signup implementations under test.
+func flows() []flow {
+	return []flow{
+		{"before (if err != nil)", func(s Service, r Request) mo.Result[Account] {
+			return mo.TupleToResult(s.SignupBefore(context.Background(), r))
+		}},
+		{"after (result.Pipe)", func(s Service, r Request) mo.Result[Account] {
+			return s.Signup(context.Background(), r)
+		}},
+		{"after (mo.Do)", func(s Service, r Request) mo.Result[Account] {
+			return s.SignupDo(context.Background(), r)
+		}},
+	}
 }
 
-var good = Request{Email: " Ada@Example.com ", Password: "correct-horse-battery", Company: "Analytical Engines"}
+// good() returns a valid signup request.
+func good() Request {
+	return Request{Email: " Ada@Example.com ", Password: "correct-horse-battery", Company: "Analytical Engines"}
+}
 
 func TestSignup(t *testing.T) {
-	for _, f := range flows {
+	for _, f := range flows() {
 		Convey("Given the "+f.name+" signup flow", t, func() {
 			accounts := newFakeAccounts("taken@example.com")
 			svc := Service{Accounts: accounts, Hash: fakeHash, Now: fixedNow}
 
 			Convey("When a valid request arrives", func() {
-				res := f.run(svc, good)
+				res := f.run(svc, good())
 
 				Convey("Then the account is created with a normalised email and a hash", func() {
 					acct, err := res.Get()
@@ -61,7 +67,7 @@ func TestSignup(t *testing.T) {
 			})
 
 			Convey("When the email belongs to a disposable domain", func() {
-				req := good
+				req := good()
 				req.Email = "x@mailinator.com"
 				res := f.run(svc, req)
 
@@ -71,7 +77,7 @@ func TestSignup(t *testing.T) {
 			})
 
 			Convey("When the email is already taken", func() {
-				req := good
+				req := good()
 				req.Email = "taken@example.com"
 				res := f.run(svc, req)
 
@@ -83,7 +89,7 @@ func TestSignup(t *testing.T) {
 
 			Convey("When the database fails during the insert", func() {
 				accounts.failInsert = true
-				res := f.run(svc, good)
+				res := f.run(svc, good())
 
 				Convey("Then the error keeps its context and its cause, and maps to a 500", func() {
 					So(res.Error().Error(), ShouldEqual, "insert account: connection refused")
@@ -96,7 +102,7 @@ func TestSignup(t *testing.T) {
 				accounts.failCheck = true
 				hashed := false
 				svc.Hash = func(p string) (string, error) { hashed = true; return fakeHash(p) }
-				res := f.run(svc, good)
+				res := f.run(svc, good())
 
 				Convey("Then the later steps never run", func() {
 					So(errors.Is(res.Error(), errDBDown), ShouldBeTrue)
@@ -112,7 +118,7 @@ func TestSignupDoSharpEdge(t *testing.T) {
 		svc := Service{Accounts: nil, Hash: fakeHash, Now: fixedNow}
 
 		Convey("When the mo.Do version runs", func() {
-			res := svc.SignupDo(context.Background(), good)
+			res := svc.SignupDo(context.Background(), good())
 
 			Convey("Then the nil-pointer panic does NOT crash; mo.Do turns it into an ordinary Err", func() {
 				So(res.IsError(), ShouldBeTrue)
@@ -122,7 +128,7 @@ func TestSignupDoSharpEdge(t *testing.T) {
 
 		Convey("When the result.Pipe version runs", func() {
 			Convey("Then the bug panics loudly, as a bug should", func() {
-				So(func() { svc.Signup(context.Background(), good) }, ShouldPanic)
+				So(func() { svc.Signup(context.Background(), good()) }, ShouldPanic)
 			})
 		})
 	})
